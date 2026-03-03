@@ -16,9 +16,19 @@ const server = new FastMCP({
 // Global scraper instance
 let scraper: Scraper | null = null;
 
+// Check if running in test mode
+const isTestMode = process.env.MCP_TEST_MODE === 'true';
+
 // Initialize and authenticate the scraper
 async function initScraper() {
   if (scraper) return scraper;
+
+  // In test mode, skip actual authentication
+  if (isTestMode) {
+    console.log('Running in test mode - skipping real Twitter authentication');
+    scraper = new Scraper();
+    return scraper;
+  }
 
   // Check for required environment variables
   if (!process.env.TWITTER_USERNAME || !process.env.TWITTER_PASSWORD) {
@@ -28,14 +38,6 @@ async function initScraper() {
   scraper = new Scraper();
   
   try {
-    //console.log('Attempting to login with credentials...');
-    
-    // Try basic authentication first
-    //console.log('Using basic authentication');
-    //console.log(`Username: ${process.env.TWITTER_USERNAME}`);
-    // Don't log the actual password, just log that we're using it
-    //console.log('Password: [REDACTED]');
-    
     try {
       await scraper.login(
         process.env.TWITTER_USERNAME, 
@@ -46,15 +48,11 @@ async function initScraper() {
     } catch (basicAuthError) {
       console.error('Basic authentication failed:', basicAuthError);
       
-      // If basic auth fails and we have v2 credentials, try that
       if (process.env.TWITTER_API_KEY && 
           process.env.TWITTER_API_SECRET_KEY && 
           process.env.TWITTER_ACCESS_TOKEN && 
           process.env.TWITTER_ACCESS_TOKEN_SECRET) {
         
-        //console.log('Falling back to v2 API credentials');
-        
-        // Login with v2 API credentials
         await scraper.login(
           process.env.TWITTER_USERNAME,
           process.env.TWITTER_PASSWORD,
@@ -65,12 +63,10 @@ async function initScraper() {
           process.env.TWITTER_ACCESS_TOKEN_SECRET
         );
       } else {
-        // If we don't have v2 credentials, rethrow the error
         throw new UserError(`Authentication failed: ${basicAuthError.message}`);
       }
     }
     
-    //console.log('Login successful');
     return scraper;
   } catch (authError) {
     console.error('Authentication failed:', authError);
@@ -89,6 +85,17 @@ server.addTool({
     try {
       log.info("Initializing Twitter scraper...");
       const twitterScraper = await initScraper();
+      
+      // In test mode, return mock data
+      if (isTestMode) {
+        log.info("Test mode: Returning mock tweet data");
+        return JSON.stringify({
+          id: args.tweetId,
+          text: "This is a mock tweet for testing purposes",
+          username: "test_user",
+          timestamp: new Date().toISOString()
+        });
+      }
       
       log.info("Fetching tweet...", { tweetId: args.tweetId });
       const tweet = await twitterScraper.getTweet(args.tweetId);
@@ -114,6 +121,17 @@ server.addTool({
       log.info("Initializing Twitter scraper...");
       const twitterScraper = await initScraper();
       
+      // In test mode, return mock data
+      if (isTestMode) {
+        log.info("Test mode: Returning mock send tweet response");
+        return JSON.stringify({
+          id: "test_tweet_id_" + Date.now(),
+          text: args.text,
+          status: "success",
+          timestamp: new Date().toISOString()
+        });
+      }
+      
       log.info("Sending tweet...");
       const result = await twitterScraper.sendTweet(args.text);
       log.info("result:",await result.json());
@@ -131,5 +149,3 @@ server.addTool({
 server.start({
   transportType: "stdio", // Use stdio for direct process communication
 });
-
-// log.info("Twitter MCP server started with stdio transport.");
